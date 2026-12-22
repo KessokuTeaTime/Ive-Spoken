@@ -9,10 +9,12 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.Util;
 
+import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -24,6 +26,7 @@ public final class IveSpoken {
 	private static final ConfigHolder<IveSpokenConfig> CONFIG =
 			AutoConfig.register(IveSpokenConfig.class, Toml4jConfigSerializer::new);
 	private static final Map<UUID, StampedMessage> DIALOGS = new HashMap<>();
+	private static WeakReference<ClientLevel> dialogLevel = new WeakReference<>(null);
 
 	private IveSpoken() {
 	}
@@ -37,15 +40,19 @@ public final class IveSpoken {
 	}
 
 	public static void add(UUID playerId, Component message) {
+		IveSpokenConfig config = activeConfig();
+		if (config == null) {
+			return;
+		}
+
 		long now = Util.getMillis();
-		long lastingTime = config().lastingTime;
-		DIALOGS.values().removeIf(dialog -> dialog.expired(now, lastingTime));
+		DIALOGS.values().removeIf(dialog -> dialog.expired(now, config.lastingTime));
 		DIALOGS.put(playerId, new StampedMessage(now, message));
 	}
 
 	public static Component dialog(UUID playerId) {
-		IveSpokenConfig config = config();
-		if (!config.enabled) {
+		IveSpokenConfig config = activeConfig();
+		if (config == null) {
 			return null;
 		}
 
@@ -60,6 +67,21 @@ public final class IveSpoken {
 		}
 
 		return dialog.rendered(config.maxWidth);
+	}
+
+	private static IveSpokenConfig activeConfig() {
+		ClientLevel level = Minecraft.getInstance().level;
+		if (dialogLevel.get() != level) {
+			DIALOGS.clear();
+			dialogLevel = new WeakReference<>(level);
+		}
+
+		IveSpokenConfig config = config();
+		if (!config.enabled || level == null) {
+			DIALOGS.clear();
+			return null;
+		}
+		return config;
 	}
 
 	static Component fitToWidth(Component message, int maxWidth) {
